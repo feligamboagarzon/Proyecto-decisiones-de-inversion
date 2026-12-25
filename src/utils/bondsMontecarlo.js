@@ -1,5 +1,6 @@
 import { sampleFromSpec } from './montecarlo';
 import { 
+  calculateDiscountFactors,
   calculateBondPrice, 
   calculateMacaulayDuration, 
   calculateModifiedDuration, 
@@ -82,6 +83,10 @@ export function runBondsMonteCarloAsync({
     const modDurationArray = [];
     const convexityArray = [];
     let completed = 0;
+    // Arrays de trabajo que se reutilizan en todas las iteraciones
+    const sampledFlows = [];
+    const factors = [];
+    let factorsYtm = NaN;
 
     function runBatch() {
       const end = Math.min(completed + batchSize, numSimulations);
@@ -95,13 +100,22 @@ export function runBondsMonteCarloAsync({
         const faceValue = sampleFromSpec(faceValueSpec);
 
         // Muestrear Flujos de Caja
-        const sampledFlows = cashFlowSpecs.map(spec => sampleFromSpec(spec));
+        cashFlowSpecs.forEach((spec, t) => {
+          sampledFlows[t] = sampleFromSpec(spec);
+        });
+        sampledFlows.length = cashFlowSpecs.length;
+
+        // Los factores solo cambian si cambia la YTM: con YTM fija se calculan una vez
+        if (ytm !== factorsYtm || factors.length !== sampledFlows.length + 1) {
+          calculateDiscountFactors(sampledFlows.length, ytm, frequency, factors);
+          factorsYtm = ytm;
+        }
 
         // Calcular Métricas para esta iteración
-        const price = calculateBondPrice(faceValue, sampledFlows, ytm, frequency);
-        const mac = calculateMacaulayDuration(faceValue, sampledFlows, ytm, frequency);
+        const price = calculateBondPrice(faceValue, sampledFlows, ytm, frequency, factors);
+        const mac = calculateMacaulayDuration(faceValue, sampledFlows, ytm, frequency, factors, price);
         const mod = calculateModifiedDuration(mac, ytm, frequency);
-        const conv = calculateConvexity(faceValue, sampledFlows, ytm, frequency);
+        const conv = calculateConvexity(faceValue, sampledFlows, ytm, frequency, factors, price);
 
         priceArray.push(price);
         macDurationArray.push(mac);
