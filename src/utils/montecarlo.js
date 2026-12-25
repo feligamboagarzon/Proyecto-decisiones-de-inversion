@@ -100,6 +100,33 @@ function calculateNPV(initialInvestment, cashFlows, discountRate) {
 }
 
 /**
+ * VPN para la búsqueda de la TIR, sin Math.pow siempre que es posible.
+ *
+ * Coincide con calculateNPV en el signo y en la comparación con tolerance, que es lo
+ * único que usa calculateIRR. Si el redondeo pudiera cambiar esa decisión, devuelve
+ * calculateNPV. El margen acota el redondeo de ambas evaluaciones: suman (3n + 2)·2^-53
+ * más el error de Math.pow, y se reservan (8n + 32)·2^-53 sobre la suma de magnitudes.
+ * ECMAScript no fija la precisión de Math.pow; aquí se admite hasta (5n + 30)·2^-53.
+ */
+function evaluateNPV(initialInvestment, cashFlows, discountRate, tolerance) {
+  const n = cashFlows.length;
+  const discount = 1 / (1 + discountRate);
+  let factor = 1;
+  let npv = -initialInvestment;
+  let magnitude = Math.abs(initialInvestment);
+  for (let t = 0; t < n; t++) {
+    factor *= discount;
+    const presentValue = cashFlows[t] * factor;
+    npv += presentValue;
+    magnitude += Math.abs(presentValue);
+  }
+
+  const margin = tolerance + magnitude * (n + 4) * 2 ** -50;
+  if (Math.abs(npv) > margin) return npv;
+  return calculateNPV(initialInvestment, cashFlows, discountRate);
+}
+
+/**
  * Aproxima la TIR (Tasa Interna de Retorno) usando el método de bisección.
  * @param {number} initialInvestment
  * @param {number[]} cashFlows
@@ -110,10 +137,17 @@ function calculateIRR(initialInvestment, cashFlows) {
   let high = 5.0;
   const maxIter = 100;
   const tolerance = 1e-9;
+  // Con más de 128 periodos, (1 + r)^n podría desbordar en las tasas que se exploran.
+  const canEstimate = cashFlows.length <= 128;
 
   for (let i = 0; i < maxIter; i++) {
     const mid = (low + high) / 2;
-    const npv = calculateNPV(initialInvestment, cashFlows, mid);
+    // Sin más números entre low y high, todas las iteraciones restantes darían mid.
+    if (mid === low || mid === high) return mid;
+
+    const npv = canEstimate
+      ? evaluateNPV(initialInvestment, cashFlows, mid, tolerance)
+      : calculateNPV(initialInvestment, cashFlows, mid);
     if (Math.abs(npv) < tolerance) return mid;
     if (npv > 0) {
       low = mid;
