@@ -1,4 +1,4 @@
-import { sampleFromSpec } from './montecarlo';
+import { sampleFromSpec, countByBin } from './montecarlo';
 import { 
   calculateDiscountFactors,
   calculateBondPrice, 
@@ -27,12 +27,11 @@ function computeBondResults(priceArray, macDurationArray, modDurationArray, conv
   const maxPrice = Math.max(...priceArray);
   const binWidth = (maxPrice - minPrice) / numBins || 1;
 
+  const counts = countByBin(priceArray, minPrice, maxPrice, binWidth, numBins);
   const histogram = Array.from({ length: numBins }, (_, i) => {
     const binStart = minPrice + i * binWidth;
     const binEnd = binStart + binWidth;
-    const count = priceArray.filter(
-      (v) => v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)
-    ).length;
+    const count = counts[i];
     return {
       range: `${binStart.toFixed(0)}`,
       rangeLabel: `$${binStart.toFixed(0)}`,

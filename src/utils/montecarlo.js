@@ -159,6 +159,42 @@ function calculateIRR(initialInvestment, cashFlows) {
 }
 
 /**
+ * Cuenta en una sola pasada cuántos valores caen en cada bin de un histograma.
+ *
+ * Cada bin i abarca [binStart, binStart + binWidth), con binStart = minValue + i *
+ * binWidth, y el último incluye su extremo. Como el redondeo puede desplazar esos
+ * límites, se comprueban el bin estimado y sus dos vecinos. Si binWidth es del orden
+ * de la resolución numérica, o hay valores no finitos, se comprueban todos.
+ *
+ * @returns {number[]} Cantidad de valores por bin.
+ */
+export function countByBin(values, minValue, maxValue, binWidth, numBins) {
+  const counts = new Array(numBins).fill(0);
+  const scale = Math.max(Math.abs(minValue), Math.abs(maxValue));
+  const canEstimate = binWidth > 8 * Number.EPSILON * scale;
+
+  for (let k = 0; k < values.length; k++) {
+    const v = values[k];
+    let first = 0;
+    let last = numBins - 1;
+    if (canEstimate) {
+      const estimate = Math.floor((v - minValue) / binWidth);
+      first = Math.max(first, estimate - 1);
+      last = Math.min(last, estimate + 1);
+    }
+
+    for (let i = first; i <= last; i++) {
+      const binStart = minValue + i * binWidth;
+      const binEnd = binStart + binWidth;
+      if (v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)) {
+        counts[i]++;
+      }
+    }
+  }
+  return counts;
+}
+
+/**
  * Ejecuta la simulación Monte Carlo completa.
  *
  * @param {object} params
@@ -219,12 +255,11 @@ export function runMonteCarloSimulation({
   const maxNPV = Math.max(...npvArray);
   const binWidth = (maxNPV - minNPV) / numBins || 1;
 
+  const counts = countByBin(npvArray, minNPV, maxNPV, binWidth, numBins);
   const histogram = Array.from({ length: numBins }, (_, i) => {
     const binStart = minNPV + i * binWidth;
     const binEnd = binStart + binWidth;
-    const count = npvArray.filter(
-      (v) => v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)
-    ).length;
+    const count = counts[i];
     return {
       range: `${binStart.toFixed(0)}`,
       rangeLabel: `${(binStart / 1000).toFixed(1)}k`,
@@ -272,12 +307,11 @@ function computeResults(npvArray, irrArray) {
   const maxNPV = Math.max(...npvArray);
   const binWidth = (maxNPV - minNPV) / numBins || 1;
 
+  const counts = countByBin(npvArray, minNPV, maxNPV, binWidth, numBins);
   const histogram = Array.from({ length: numBins }, (_, i) => {
     const binStart = minNPV + i * binWidth;
     const binEnd = binStart + binWidth;
-    const count = npvArray.filter(
-      (v) => v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)
-    ).length;
+    const count = counts[i];
     return {
       range: `${binStart.toFixed(0)}`,
       rangeLabel: `${(binStart / 1000).toFixed(1)}k`,
