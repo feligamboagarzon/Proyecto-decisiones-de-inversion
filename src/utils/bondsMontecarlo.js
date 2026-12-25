@@ -1,4 +1,4 @@
-import { sampleFromSpec, countByBin } from './montecarlo';
+import { sampleFromSpec, countByBin, scheduleBatch } from './montecarlo';
 import { 
   calculateDiscountFactors,
   calculateBondPrice, 
@@ -126,13 +126,15 @@ export function runBondsMonteCarloAsync({
       onProgress(completed, numSimulations);
 
       if (completed < numSimulations) {
-        setTimeout(runBatch, 0);
+        scheduleNext();
       } else {
         resolve(computeBondResults(priceArray, macDurationArray, modDurationArray, convexityArray));
       }
     }
 
+    const scheduleNext = () => scheduleBatch(runBatch, completed + batchSize >= numSimulations);
+
     onProgress(0, numSimulations);
-    setTimeout(runBatch, 0);
+    scheduleNext();
   });
 }

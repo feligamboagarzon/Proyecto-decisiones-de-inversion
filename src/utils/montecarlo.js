@@ -336,6 +336,30 @@ function computeResults(npvArray, irrArray) {
 }
 
 /**
+ * Programa un lote de una simulación en una tarea nueva, para que el navegador pueda
+ * pintar y atender eventos entre lotes.
+ *
+ * Usa un mensaje porque los setTimeout encadenados esperan al menos 4 ms. El último lote
+ * conserva setTimeout: calcula los resultados con Math.min(...array), que ocupa pila en
+ * proporción a las simulaciones, y desde un mensaje queda menos pila libre.
+ *
+ * @param {function} runBatch - Función que ejecuta el lote.
+ * @param {boolean} isLast - Si el lote completa la simulación.
+ */
+export function scheduleBatch(runBatch, isLast) {
+  if (isLast) {
+    setTimeout(runBatch, 0);
+    return;
+  }
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => {
+    port1.close();
+    runBatch();
+  };
+  port2.postMessage(null);
+}
+
+/**
  * Versión asíncrona de la simulación Monte Carlo que reporta progreso.
  * Ejecuta las iteraciones en lotes (batches), cediendo el hilo principal
  * entre cada lote para permitir que la UI se actualice.
@@ -380,16 +404,18 @@ export function runMonteCarloAsync({
 
       if (completed < numSimulations) {
         // Ceder control al hilo principal para actualizar la UI
-        setTimeout(runBatch, 0);
+        scheduleNext();
       } else {
         // Simulación completa — calcular estadísticas finales
         resolve(computeResults(npvArray, irrArray));
       }
     }
 
+    const scheduleNext = () => scheduleBatch(runBatch, completed + batchSize >= numSimulations);
+
     // Arrancar primer lote
     onProgress(0, numSimulations);
-    setTimeout(runBatch, 0);
+    scheduleNext();
   });
 }
 
