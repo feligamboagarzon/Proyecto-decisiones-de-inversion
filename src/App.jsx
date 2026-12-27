@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import Sidebar from './components/Sidebar';
 import ModuleRates from './components/ModuleRates';
 import ModuleMonteCarlo from './components/ModuleMonteCarlo';

@@ -1,11 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { formatCurrency, formatPercentage, formatNumber } from '../utils/format';
 import { runBondsMonteCarloAsync } from '../utils/bondsMontecarlo';
 import DistributionInput from './DistributionInput';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Cell, ReferenceLine,
+  ResponsiveContainer,
 } from 'recharts';
+
+// Custom tooltip for the histogram chart
+const CustomTooltip = ({ active, payload }) => {
+  if (active && payload && payload.length) {
+    const d = payload[0].payload;
+    return (
+      <div style={{
+        background: '#fff', border: '2px solid #000',
+        padding: '0.6rem 1rem', fontFamily: 'Inter, sans-serif',
+      }}>
+        <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.3rem' }}>
+          Rango de Precio:
+        </p>
+        <p style={{ margin: 0, fontSize: '0.85rem', fontFamily: 'monospace' }}>
+          {formatCurrency(d.binStart, 2)} a {formatCurrency(d.binEnd, 2)}
+        </p>
+        <p style={{ margin: '0.3rem 0 0 0', fontWeight: 600, fontSize: '0.85rem', color: '#666' }}>
+          Frecuencia: {formatNumber(d.count, 0)} ({formatPercentage(d.frequency, 2)})
+        </p>
+      </div>
+    );
+  }
+  return null;
+};
 
 const ModuleBonds = () => {
   // --- Parámetros Generales ---
@@ -32,15 +56,18 @@ const ModuleBonds = () => {
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
 
   // Sincronizar customFlowSpecs cuando cambia el plazo o frecuencia
-  useEffect(() => {
+  const handlePeriodsChange = (newYears, newFrequency) => {
+    setYears(newYears);
+    setFrequency(newFrequency);
+    const n = Math.max(1, newYears * newFrequency);
     setCustomFlowSpecs((prev) => {
-      if (numPeriods > prev.length) {
+      if (n > prev.length) {
         const lastSpec = prev[prev.length - 1] || { type: 'fixed', value: 30 };
-        return [...prev, ...Array(numPeriods - prev.length).fill({ ...lastSpec })];
+        return [...prev, ...Array(n - prev.length).fill({ ...lastSpec })];
       }
-      return prev.slice(0, numPeriods);
+      return prev.slice(0, n);
     });
-  }, [numPeriods]);
+  };
 
   const handleCustomSpecChange = (index, newSpec) => {
     setCustomFlowSpecs((prev) => {
@@ -80,30 +107,6 @@ const ModuleBonds = () => {
     ? Math.round((progress.completed / progress.total) * 100)
     : 0;
 
-  // Custom tooltip for the histogram chart
-  const CustomTooltip = ({ active, payload }) => {
-    if (active && payload && payload.length) {
-      const d = payload[0].payload;
-      return (
-        <div style={{
-          background: '#fff', border: '2px solid #000',
-          padding: '0.6rem 1rem', fontFamily: 'Inter, sans-serif',
-        }}>
-          <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.3rem' }}>
-            Rango de Precio:
-          </p>
-          <p style={{ margin: 0, fontSize: '0.85rem', fontFamily: 'monospace' }}>
-            {formatCurrency(d.binStart, 2)} a {formatCurrency(d.binEnd, 2)}
-          </p>
-          <p style={{ margin: '0.3rem 0 0 0', fontWeight: 600, fontSize: '0.85rem', color: '#666' }}>
-            Frecuencia: {formatNumber(d.count, 0)} ({formatPercentage(d.frequency, 2)})
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
     <div className="module">
       <h2>III. VALORACIÓN Y RIESGO ESTOCÁSTICO DE BONOS (MONTE CARLO)</h2>
@@ -117,7 +120,7 @@ const ModuleBonds = () => {
               type="number" 
               value={years} 
               min={1}
-              onChange={(e) => setYears(e.target.value === '' ? '' : parseInt(e.target.value))} 
+              onChange={(e) => handlePeriodsChange(e.target.value === '' ? '' : parseInt(e.target.value), frequency)} 
             />
           </div>
         </div>
@@ -126,7 +129,7 @@ const ModuleBonds = () => {
             <label>Frecuencia de Pago</label>
             <select 
               value={frequency}
-              onChange={(e) => setFrequency(e.target.value === '' ? '' : parseInt(e.target.value))}
+              onChange={(e) => handlePeriodsChange(years, e.target.value === '' ? '' : parseInt(e.target.value))}
             >
               <option value="1">1 pago/año (Anual)</option>
               <option value="2">2 pagos/año (Semestral)</option>

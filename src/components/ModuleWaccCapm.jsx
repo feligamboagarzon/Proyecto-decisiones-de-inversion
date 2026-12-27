@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { formatPercentage, formatCurrency } from '../utils/format';
+import { useState } from 'react';
+import { formatPercentage } from '../utils/format';
 import { calculateCAPM, calculateWACC } from '../utils/waccCapm';
 
 const ModuleWaccCapm = () => {
@@ -8,31 +8,22 @@ const ModuleWaccCapm = () => {
   const [beta, setBeta] = useState(1.2); // Beta
   const [rm, setRm] = useState(10.0); // Retorno Mercado (%)
   const [countryRisk, setCountryRisk] = useState(0.0); // Riesgo País (%)
-  const [ke, setKe] = useState(0); // Costo de Equity (Calculado)
 
   // WACC State
   const [equity, setEquity] = useState(1000000); // Valor Patrimonio (E)
   const [debt, setDebt] = useState(500000); // Valor Deuda (D)
   const [kd, setKd] = useState(7.0); // Costo de la Deuda (%)
   const [taxRate, setTaxRate] = useState(30.0); // Tasa de Impuestos (%)
-  const [wacc, setWacc] = useState(0); // WACC (Calculado)
 
   // Real-time calculations
-  useEffect(() => {
-    // Calculamos CAPM
-    const computedKe = calculateCAPM(rf / 100, beta, rm / 100, countryRisk / 100);
-    setKe(computedKe);
-
-    // Calculamos WACC
-    const computedWacc = calculateWACC(
-      equity,
-      debt,
-      computedKe, // Usamos el Ke calculado de CAPM
-      kd / 100,
-      taxRate / 100
-    );
-    setWacc(computedWacc);
-  }, [rf, beta, rm, countryRisk, equity, debt, kd, taxRate]);
+  const ke = calculateCAPM(rf / 100, beta, rm / 100, countryRisk / 100);
+  const wacc = calculateWACC(
+    equity,
+    debt,
+    ke, // Usamos el Ke calculado de CAPM
+    kd / 100,
+    taxRate / 100
+  );
 
   return (
     <div className="module">

@@ -100,6 +100,33 @@ function calculateNPV(initialInvestment, cashFlows, discountRate) {
 }
 
 /**
+ * VPN para la búsqueda de la TIR, sin Math.pow siempre que es posible.
+ *
+ * Coincide con calculateNPV en el signo y en la comparación con tolerance, que es lo
+ * único que usa calculateIRR. Si el redondeo pudiera cambiar esa decisión, devuelve
+ * calculateNPV. El margen acota el redondeo de ambas evaluaciones: suman (3n + 2)·2^-53
+ * más el error de Math.pow, y se reservan (8n + 32)·2^-53 sobre la suma de magnitudes.
+ * ECMAScript no fija la precisión de Math.pow; aquí se admite hasta (5n + 30)·2^-53.
+ */
+function evaluateNPV(initialInvestment, cashFlows, discountRate, tolerance) {
+  const n = cashFlows.length;
+  const discount = 1 / (1 + discountRate);
+  let factor = 1;
+  let npv = -initialInvestment;
+  let magnitude = Math.abs(initialInvestment);
+  for (let t = 0; t < n; t++) {
+    factor *= discount;
+    const presentValue = cashFlows[t] * factor;
+    npv += presentValue;
+    magnitude += Math.abs(presentValue);
+  }
+
+  const margin = tolerance + magnitude * (n + 4) * 2 ** -50;
+  if (Math.abs(npv) > margin) return npv;
+  return calculateNPV(initialInvestment, cashFlows, discountRate);
+}
+
+/**
  * Aproxima la TIR (Tasa Interna de Retorno) usando el método de bisección.
  * @param {number} initialInvestment
  * @param {number[]} cashFlows
@@ -110,10 +137,17 @@ function calculateIRR(initialInvestment, cashFlows) {
   let high = 5.0;
   const maxIter = 100;
   const tolerance = 1e-9;
+  // Con más de 128 periodos, (1 + r)^n podría desbordar en las tasas que se exploran.
+  const canEstimate = cashFlows.length <= 128;
 
   for (let i = 0; i < maxIter; i++) {
     const mid = (low + high) / 2;
-    const npv = calculateNPV(initialInvestment, cashFlows, mid);
+    // Sin más números entre low y high, todas las iteraciones restantes darían mid.
+    if (mid === low || mid === high) return mid;
+
+    const npv = canEstimate
+      ? evaluateNPV(initialInvestment, cashFlows, mid, tolerance)
+      : calculateNPV(initialInvestment, cashFlows, mid);
     if (Math.abs(npv) < tolerance) return mid;
     if (npv > 0) {
       low = mid;
@@ -122,6 +156,42 @@ function calculateIRR(initialInvestment, cashFlows) {
     }
   }
   return (low + high) / 2;
+}
+
+/**
+ * Cuenta en una sola pasada cuántos valores caen en cada bin de un histograma.
+ *
+ * Cada bin i abarca [binStart, binStart + binWidth), con binStart = minValue + i *
+ * binWidth, y el último incluye su extremo. Como el redondeo puede desplazar esos
+ * límites, se comprueban el bin estimado y sus dos vecinos. Si binWidth es del orden
+ * de la resolución numérica, o hay valores no finitos, se comprueban todos.
+ *
+ * @returns {number[]} Cantidad de valores por bin.
+ */
+export function countByBin(values, minValue, maxValue, binWidth, numBins) {
+  const counts = new Array(numBins).fill(0);
+  const scale = Math.max(Math.abs(minValue), Math.abs(maxValue));
+  const canEstimate = binWidth > 8 * Number.EPSILON * scale;
+
+  for (let k = 0; k < values.length; k++) {
+    const v = values[k];
+    let first = 0;
+    let last = numBins - 1;
+    if (canEstimate) {
+      const estimate = Math.floor((v - minValue) / binWidth);
+      first = Math.max(first, estimate - 1);
+      last = Math.min(last, estimate + 1);
+    }
+
+    for (let i = first; i <= last; i++) {
+      const binStart = minValue + i * binWidth;
+      const binEnd = binStart + binWidth;
+      if (v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)) {
+        counts[i]++;
+      }
+    }
+  }
+  return counts;
 }
 
 /**
@@ -185,12 +255,11 @@ export function runMonteCarloSimulation({
   const maxNPV = Math.max(...npvArray);
   const binWidth = (maxNPV - minNPV) / numBins || 1;
 
+  const counts = countByBin(npvArray, minNPV, maxNPV, binWidth, numBins);
   const histogram = Array.from({ length: numBins }, (_, i) => {
     const binStart = minNPV + i * binWidth;
     const binEnd = binStart + binWidth;
-    const count = npvArray.filter(
-      (v) => v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)
-    ).length;
+    const count = counts[i];
     return {
       range: `${binStart.toFixed(0)}`,
       rangeLabel: `${(binStart / 1000).toFixed(1)}k`,
@@ -238,12 +307,11 @@ function computeResults(npvArray, irrArray) {
   const maxNPV = Math.max(...npvArray);
   const binWidth = (maxNPV - minNPV) / numBins || 1;
 
+  const counts = countByBin(npvArray, minNPV, maxNPV, binWidth, numBins);
   const histogram = Array.from({ length: numBins }, (_, i) => {
     const binStart = minNPV + i * binWidth;
     const binEnd = binStart + binWidth;
-    const count = npvArray.filter(
-      (v) => v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)
-    ).length;
+    const count = counts[i];
     return {
       range: `${binStart.toFixed(0)}`,
       rangeLabel: `${(binStart / 1000).toFixed(1)}k`,
@@ -265,6 +333,30 @@ function computeResults(npvArray, irrArray) {
     histogram,
     numSimulations: n,
   };
+}
+
+/**
+ * Programa un lote de una simulación en una tarea nueva, para que el navegador pueda
+ * pintar y atender eventos entre lotes.
+ *
+ * Usa un mensaje porque los setTimeout encadenados esperan al menos 4 ms. El último lote
+ * conserva setTimeout: calcula los resultados con Math.min(...array), que ocupa pila en
+ * proporción a las simulaciones, y desde un mensaje queda menos pila libre.
+ *
+ * @param {function} runBatch - Función que ejecuta el lote.
+ * @param {boolean} isLast - Si el lote completa la simulación.
+ */
+export function scheduleBatch(runBatch, isLast) {
+  if (isLast) {
+    setTimeout(runBatch, 0);
+    return;
+  }
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => {
+    port1.close();
+    runBatch();
+  };
+  port2.postMessage(null);
 }
 
 /**
@@ -312,16 +404,18 @@ export function runMonteCarloAsync({
 
       if (completed < numSimulations) {
         // Ceder control al hilo principal para actualizar la UI
-        setTimeout(runBatch, 0);
+        scheduleNext();
       } else {
         // Simulación completa — calcular estadísticas finales
         resolve(computeResults(npvArray, irrArray));
       }
     }
 
+    const scheduleNext = () => scheduleBatch(runBatch, completed + batchSize >= numSimulations);
+
     // Arrancar primer lote
     onProgress(0, numSimulations);
-    setTimeout(runBatch, 0);
+    scheduleNext();
   });
 }
 

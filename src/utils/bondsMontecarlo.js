@@ -1,5 +1,6 @@
-import { sampleFromSpec } from './montecarlo';
+import { sampleFromSpec, countByBin, scheduleBatch } from './montecarlo';
 import { 
+  calculateDiscountFactors,
   calculateBondPrice, 
   calculateMacaulayDuration, 
   calculateModifiedDuration, 
@@ -26,12 +27,11 @@ function computeBondResults(priceArray, macDurationArray, modDurationArray, conv
   const maxPrice = Math.max(...priceArray);
   const binWidth = (maxPrice - minPrice) / numBins || 1;
 
+  const counts = countByBin(priceArray, minPrice, maxPrice, binWidth, numBins);
   const histogram = Array.from({ length: numBins }, (_, i) => {
     const binStart = minPrice + i * binWidth;
     const binEnd = binStart + binWidth;
-    const count = priceArray.filter(
-      (v) => v >= binStart && (i === numBins - 1 ? v <= binEnd : v < binEnd)
-    ).length;
+    const count = counts[i];
     return {
       range: `${binStart.toFixed(0)}`,
       rangeLabel: `$${binStart.toFixed(0)}`,
@@ -82,6 +82,10 @@ export function runBondsMonteCarloAsync({
     const modDurationArray = [];
     const convexityArray = [];
     let completed = 0;
+    // Arrays de trabajo que se reutilizan en todas las iteraciones
+    const sampledFlows = [];
+    const factors = [];
+    let factorsYtm = NaN;
 
     function runBatch() {
       const end = Math.min(completed + batchSize, numSimulations);
@@ -95,13 +99,22 @@ export function runBondsMonteCarloAsync({
         const faceValue = sampleFromSpec(faceValueSpec);
 
         // Muestrear Flujos de Caja
-        const sampledFlows = cashFlowSpecs.map(spec => sampleFromSpec(spec));
+        cashFlowSpecs.forEach((spec, t) => {
+          sampledFlows[t] = sampleFromSpec(spec);
+        });
+        sampledFlows.length = cashFlowSpecs.length;
+
+        // Los factores solo cambian si cambia la YTM: con YTM fija se calculan una vez
+        if (ytm !== factorsYtm || factors.length !== sampledFlows.length + 1) {
+          calculateDiscountFactors(sampledFlows.length, ytm, frequency, factors);
+          factorsYtm = ytm;
+        }
 
         // Calcular Métricas para esta iteración
-        const price = calculateBondPrice(faceValue, sampledFlows, ytm, frequency);
-        const mac = calculateMacaulayDuration(faceValue, sampledFlows, ytm, frequency);
+        const price = calculateBondPrice(faceValue, sampledFlows, ytm, frequency, factors);
+        const mac = calculateMacaulayDuration(faceValue, sampledFlows, ytm, frequency, factors, price);
         const mod = calculateModifiedDuration(mac, ytm, frequency);
-        const conv = calculateConvexity(faceValue, sampledFlows, ytm, frequency);
+        const conv = calculateConvexity(faceValue, sampledFlows, ytm, frequency, factors, price);
 
         priceArray.push(price);
         macDurationArray.push(mac);
@@ -113,13 +126,15 @@ export function runBondsMonteCarloAsync({
       onProgress(completed, numSimulations);
 
       if (completed < numSimulations) {
-        setTimeout(runBatch, 0);
+        scheduleNext();
       } else {
         resolve(computeBondResults(priceArray, macDurationArray, modDurationArray, convexityArray));
       }
     }
 
+    const scheduleNext = () => scheduleBatch(runBatch, completed + batchSize >= numSimulations);
+
     onProgress(0, numSimulations);
-    setTimeout(runBatch, 0);
+    scheduleNext();
   });
 }
