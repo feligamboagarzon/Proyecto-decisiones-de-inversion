@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { formatCurrency, formatPercentage, formatNumber } from '../utils/format';
 import { runMonteCarloAsync } from '../utils/montecarlo';
 import DistributionInput from './DistributionInput';
@@ -6,6 +6,30 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell, ReferenceLine,
 } from 'recharts';
+
+// Custom tooltip for the chart
+const CustomTooltip = ({ active, payload }) => {
+  if (active && payload && payload.length) {
+    const d = payload[0].payload;
+    return (
+      <div style={{
+        background: '#fff', border: '2px solid #000',
+        padding: '0.6rem 1rem', fontFamily: 'Inter, sans-serif',
+      }}>
+        <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.3rem' }}>
+          Rango de VPN:
+        </p>
+        <p style={{ margin: 0, fontSize: '0.85rem', fontFamily: 'monospace' }}>
+          {formatCurrency(d.binStart, 2)} a {formatCurrency(d.binEnd, 2)}
+        </p>
+        <p style={{ margin: '0.3rem 0 0 0', fontWeight: 600, fontSize: '0.85rem', color: '#666' }}>
+          Frecuencia: {formatNumber(d.count, 0)} ({formatPercentage(d.frequency, 2)})
+        </p>
+      </div>
+    );
+  }
+  return null;
+};
 
 const ModuleMonteCarlo = () => {
   // --- Parámetros generales ---
@@ -89,30 +113,6 @@ const ModuleMonteCarlo = () => {
   const progressPercent = progress.total > 0
     ? Math.round((progress.completed / progress.total) * 100)
     : 0;
-
-  // Custom tooltip for the chart
-  const CustomTooltip = ({ active, payload }) => {
-    if (active && payload && payload.length) {
-      const d = payload[0].payload;
-      return (
-        <div style={{
-          background: '#fff', border: '2px solid #000',
-          padding: '0.6rem 1rem', fontFamily: 'Inter, sans-serif',
-        }}>
-          <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.3rem' }}>
-            Rango de VPN:
-          </p>
-          <p style={{ margin: 0, fontSize: '0.85rem', fontFamily: 'monospace' }}>
-            {formatCurrency(d.binStart, 2)} a {formatCurrency(d.binEnd, 2)}
-          </p>
-          <p style={{ margin: '0.3rem 0 0 0', fontWeight: 600, fontSize: '0.85rem', color: '#666' }}>
-            Frecuencia: {formatNumber(d.count, 0)} ({formatPercentage(d.frequency, 2)})
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <div className="module">

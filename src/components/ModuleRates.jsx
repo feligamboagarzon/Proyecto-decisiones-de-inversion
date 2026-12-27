@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { formatPercentage } from '../utils/format';
 import { convertToEA, generateEquivalentRatesMatrix, calculateRealRate, calculateForeignCurrencyRate } from '../utils/rates';
 
